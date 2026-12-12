@@ -1,0 +1,6 @@
+{
+  "name": "Yiğit & Yonca — 2027'ye Girerken",
+  "description": "Yiğit'ten Yonca'ya 2027 yılbaşı hediyesi: şifreli giriş, canlı ilişki sayacı, anılar galerisi, mini test, müzik çalar ve animasyonlu mektup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
