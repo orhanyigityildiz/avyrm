@@ -1557,25 +1557,37 @@
       }
 
       .vinyl-disc {
-        width: 42px;
-        height: 42px;
+        width: 48px;
+        height: 48px;
+        padding: 4px;
         border-radius: 50%;
         flex-shrink: 0;
         position: relative;
-        background:
-          radial-gradient(circle at center, #f4a4c2 0 6px, #472034 6px 8px, #29121e 8px 100%);
-        border: 1px solid rgba(191, 74, 118, 0.35);
-        box-shadow: inset 0 0 0 4px rgba(255, 255, 255, 0.06);
-        animation: spinVinyl 7s linear infinite;
-        animation-play-state: paused;
+        overflow: hidden;
+        background: radial-gradient(circle at center, #461c32 0%, #2a101d 100%);
+        border: 1px solid rgba(191, 74, 118, 0.42);
+        box-shadow:
+          0 4px 12px rgba(158, 66, 102, 0.22),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+        will-change: transform;
+      }
+
+      .vinyl-cover {
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        object-fit: cover;
+        object-position: 38% 24%;
+        display: block;
       }
 
       .vinyl-disc::before {
         content: '';
         position: absolute;
-        inset: 4px;
+        inset: 2px;
         border-radius: 50%;
-        border: 1px dashed rgba(244, 164, 194, 0.28);
+        border: 1px dashed rgba(244, 164, 194, 0.34);
+        pointer-events: none;
       }
 
       .vinyl-disc::after {
@@ -1583,20 +1595,13 @@
         position: absolute;
         left: 50%;
         top: 50%;
-        width: 4px;
-        height: 4px;
+        width: 8px;
+        height: 8px;
         border-radius: 50%;
         background: #3e192d;
+        border: 2px solid rgba(255, 240, 246, 0.9);
         transform: translate(-50%, -50%);
-      }
-
-      .mini-player.is-playing .vinyl-disc {
-        animation-play-state: running;
-      }
-
-      @keyframes spinVinyl {
-        from { transform: rotate(0deg); }
-        to { transform: rotate(360deg); }
+        pointer-events: none;
       }
 
       .player-info {
@@ -2072,7 +2077,9 @@
          B. YÜZEN MİNİ MÜZİK ÇALAR (FLOATING MINI PLAYER)
          ======================================================================== -->
     <aside id="mini-player" class="mini-player" aria-label="Müzik Çalar">
-      <div class="vinyl-disc" aria-hidden="true"></div>
+      <div id="vinyl-disc" class="vinyl-disc" aria-hidden="true">
+        <img id="player-cover" class="vinyl-cover" src="" alt="" referrerpolicy="no-referrer" />
+      </div>
       <div class="player-info">
         <span id="player-title" class="player-title"></span>
         <span id="player-artist" class="player-artist"></span>
@@ -2168,6 +2175,7 @@
         /* --- 2. MÜZİK ÇALAR AYARLARI --- */
         music: {
           src: '/assets/aistudio/Jeff_Buckley_-_Everybody_Here_Wants_You__320_kbps___hGzHCvkndnI__bb5bed41.mp3',
+          cover: '/assets/aistudio/IMG-20261007-WA0027_be79ffce.jpg',
           title: 'Everybody Here Wants You',
           artist: 'Jeff Buckley',
         },
@@ -2467,14 +2475,46 @@
             letterBody.appendChild(p);
           });
 
+          $('player-cover').src = SITE_CONFIG.music.cover;
           $('player-title').textContent = SITE_CONFIG.music.title;
           $('player-artist').textContent = SITE_CONFIG.music.artist;
           $('footer-text').textContent = SITE_CONFIG.footerText;
         }
 
         /* =========================================================================
-           2. MÜZİK ÇALAR KONTROLLERİ
+           2. MÜZİK ÇALAR KONTROLLERİ & PLAK DÖNÜŞ ANİMASYONU
            ========================================================================= */
+        const vinylDisc = $('vinyl-disc');
+        let vinylAngle = 0;
+        let vinylRafId = null;
+        let vinylLastTime = 0;
+
+        function stepVinylSpin(now) {
+          if (!state.isPlaying) {
+            vinylRafId = null;
+            vinylLastTime = 0;
+            return;
+          }
+          if (vinylLastTime) {
+            const deltaSec = Math.min((now - vinylLastTime) / 1000, 0.1);
+            vinylAngle = (vinylAngle + deltaSec * 54) % 360;
+            vinylDisc.style.transform = `rotate(${vinylAngle.toFixed(2)}deg)`;
+          }
+          vinylLastTime = now;
+          vinylRafId = window.requestAnimationFrame(stepVinylSpin);
+        }
+
+        function syncVinylSpin() {
+          if (state.isPlaying && vinylRafId === null) {
+            vinylLastTime = 0;
+            vinylRafId = window.requestAnimationFrame(stepVinylSpin);
+          } else if (!state.isPlaying && vinylRafId !== null) {
+            window.cancelAnimationFrame(vinylRafId);
+            vinylRafId = null;
+            vinylLastTime = 0;
+          }
+        }
+
         function updatePlayerUI() {
           const player = $('mini-player');
           const toggle = $('player-toggle');
@@ -2487,8 +2527,22 @@
           toggle.innerHTML = state.isPlaying
             ? '<i data-lucide="pause" width="18" height="18" aria-hidden="true"></i>'
             : '<i data-lucide="play" width="18" height="18" aria-hidden="true"></i>';
+          syncVinylSpin();
           refreshIcons();
         }
+
+        audioEl.addEventListener('play', () => {
+          state.usingFallbackSynth = false;
+          state.isPlaying = true;
+          updatePlayerUI();
+        });
+
+        audioEl.addEventListener('pause', () => {
+          if (!state.usingFallbackSynth) {
+            state.isPlaying = false;
+            updatePlayerUI();
+          }
+        });
 
         function startMusic() {
           const playPromise = audioEl.play();
