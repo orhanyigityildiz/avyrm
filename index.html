@@ -180,6 +180,60 @@
         border: 1px solid rgba(198, 98, 136, 0.24);
         box-shadow: 0 28px 70px rgba(158, 66, 102, 0.14);
         text-align: center;
+        transition: opacity 0.45s var(--ease-out), transform 0.45s var(--ease-out);
+      }
+
+      .lock-screen.is-drawing-heart .lock-card {
+        opacity: 0;
+        transform: scale(0.95);
+        pointer-events: none;
+      }
+
+      /* Python Tarzı Pembe Kalp Çizim Giriş Ekranı */
+      .heart-intro {
+        position: fixed;
+        inset: 0;
+        z-index: 1015;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background:
+          radial-gradient(circle at 50% 46%, rgba(255, 245, 250, 0.96) 0%, rgba(253, 224, 237, 0.96) 52%, rgba(246, 198, 220, 0.98) 100%);
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 0.65s var(--ease-out), visibility 0.65s;
+      }
+
+      .heart-intro.is-active {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+      }
+
+      #heart-canvas {
+        display: block;
+        width: min(92vw, 520px);
+        height: min(76vh, 520px);
+      }
+
+      .heart-intro-caption {
+        margin-top: -8px;
+        font-family: var(--font-serif);
+        font-style: italic;
+        font-size: clamp(1.5rem, 4vw, 2.15rem);
+        font-weight: 500;
+        color: #c22e6f;
+        letter-spacing: 0.03em;
+        opacity: 0;
+        transform: translateY(10px);
+        transition: opacity 0.65s var(--ease-out), transform 0.65s var(--ease-out);
+      }
+
+      .heart-intro.is-caption-visible .heart-intro-caption {
+        opacity: 1;
+        transform: translateY(0);
       }
 
       .lock-emblem {
@@ -1764,17 +1818,6 @@
           padding-bottom: 96px;
         }
       }
-
-      @media (prefers-reduced-motion: reduce) {
-        *,
-        *::before,
-        *::after {
-          animation-duration: 0.01ms !important;
-          animation-iteration-count: 1 !important;
-          transition-duration: 0.01ms !important;
-          scroll-behavior: auto !important;
-        }
-      }
     </style>
   </head>
 
@@ -1847,6 +1890,12 @@
         </form>
       </div>
     </section>
+
+    <!-- Şifre Doğru Girilince Çizilen Python Tarzı Pembe Kalp -->
+    <div id="heart-intro" class="heart-intro" aria-hidden="true">
+      <canvas id="heart-canvas"></canvas>
+      <p id="heart-intro-caption" class="heart-intro-caption">Avrym.</p>
+    </div>
 
     <!-- Yanlış Şifre Pop-up -->
     <div
@@ -2307,7 +2356,6 @@
             'Yeni yıldan tek bir dileğim var: Sana sıkıca sarıldığım, aramızdaki tüm yolların kapandığı ve "artık hep yan yanayız" dediğimiz o günün bir an önce gelmesi. Senin mutlu olduğunu, hayallerine ulaştığını görmek benim en büyük zaferim olacak.',
             'İyi ki hayatımdasın, iyi ki bu soğuk kış günlerinde bile içimi ısıtan tek güneşsin. Seni her şeyden, herkesten çok seviyorum.',
             'Yeni yılımız kutlu olsun canımın içi.',
-            'Seni çok seviyorum ama sana çok kırgınım...',
           ],
           signature: 'Sonsuza dek senin olan,\nYiğit',
         },
@@ -2643,19 +2691,209 @@
           }, 340);
         }
 
-        function unlockExperience() {
-          state.unlocked = true;
-          pinInput.blur();
+        const heartIntro = $('heart-intro');
+        const heartCanvas = $('heart-canvas');
+        const heartCtx = heartCanvas.getContext('2d');
+        let heartAnimRaf = null;
+        let heartFinishTimer = null;
+        let heartIntroActive = false;
+
+        function heartParamX(t) {
+          return 15 * Math.pow(Math.sin(t), 3);
+        }
+
+        function heartParamY(t) {
+          return -(
+            12 * Math.cos(t) -
+            5 * Math.cos(2 * t) -
+            2 * Math.cos(3 * t) -
+            Math.cos(4 * t)
+          );
+        }
+
+        function finishUnlockReveal() {
+          if (heartAnimRaf !== null) {
+            window.cancelAnimationFrame(heartAnimRaf);
+            heartAnimRaf = null;
+          }
+          if (heartFinishTimer !== null) {
+            window.clearTimeout(heartFinishTimer);
+            heartFinishTimer = null;
+          }
+          heartIntroActive = false;
+          heartIntro.classList.remove('is-active', 'is-caption-visible');
+          heartIntro.setAttribute('aria-hidden', 'true');
           resetScrollToTop();
           document.body.classList.remove('locked');
           $('lock-screen').classList.add('is-unlocked');
+          $('lock-screen').classList.remove('is-drawing-heart');
           $('site-shell').classList.add('is-revealed');
           $('mini-player').classList.add('is-visible');
           window.requestAnimationFrame(resetScrollToTop);
+        }
 
-          // Kullanıcı tıklama etkileşimi içinde müziği ve kutlama efektini başlat
+        function playPythonHeartIntro() {
+          heartIntroActive = true;
+          $('lock-screen').classList.add('is-drawing-heart');
+          heartIntro.classList.remove('is-caption-visible');
+          heartIntro.classList.add('is-active');
+          heartIntro.setAttribute('aria-hidden', 'false');
+
+          const rect = heartCanvas.getBoundingClientRect();
+          const cssW = Math.max(280, Math.round(rect.width || 440));
+          const cssH = Math.max(280, Math.round(rect.height || 440));
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          heartCanvas.width = Math.round(cssW * dpr);
+          heartCanvas.height = Math.round(cssH * dpr);
+          heartCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+          const cx = cssW / 2;
+          const cy = cssH / 2 - cssH * 0.03;
+          const scale = Math.min(cssW, cssH) / 39;
+
+          // Python turtle tarzı merkezden çevreye ışınlanan pembe kalp noktaları
+          const totalSteps = 220;
+          const points = [];
+          for (let i = 0; i <= totalSteps; i += 1) {
+            const t = (i / totalSteps) * Math.PI * 2;
+            points.push({
+              x: cx + heartParamX(t) * scale,
+              y: cy + heartParamY(t) * scale,
+            });
+          }
+
+          let progress = 0;
+          let pulseStart = 0;
+          let burstFired = false;
+          const drawDurationMs = 2350;
+          let startTime = null;
+
+          function renderHeartFrame(now) {
+            if (!heartIntroActive) return;
+
+            if (startTime === null) {
+              startTime = now;
+            }
+            const elapsed = Math.max(0, now - startTime);
+            progress = Math.max(0, Math.min(1, elapsed / drawDurationMs));
+            const currentStep = Math.max(0, Math.min(totalSteps, Math.floor(progress * totalSteps)));
+
+            heartCtx.clearRect(0, 0, cssW, cssH);
+
+            // Tamamlandıktan sonra hafif nefes alan kalp atışı ölçeği
+            let pulseScale = 1;
+            if (progress >= 1) {
+              if (!pulseStart) {
+                pulseStart = now;
+                heartIntro.classList.add('is-caption-visible');
+                if (!burstFired) {
+                  burstFired = true;
+                  triggerCelebrationBurst(110);
+                }
+                heartFinishTimer = window.setTimeout(() => {
+                  finishUnlockReveal();
+                }, 1150);
+              }
+              const pulseSec = Math.max(0, (now - pulseStart) / 1000);
+              pulseScale = 1 + Math.sin(pulseSec * Math.PI * 2.4) * 0.035;
+            }
+
+            heartCtx.save();
+            heartCtx.translate(cx, cy);
+            heartCtx.scale(pulseScale, pulseScale);
+            heartCtx.translate(-cx, -cy);
+
+            // Yumuşak pembe iç ışıltı
+            const glowGrad = heartCtx.createRadialGradient(
+              cx,
+              cy + scale * 1.5,
+              scale * 1.5,
+              cx,
+              cy,
+              scale * 18
+            );
+            glowGrad.addColorStop(0, `rgba(255, 112, 174, ${(0.24 * progress).toFixed(3)})`);
+            glowGrad.addColorStop(0.65, `rgba(244, 143, 184, ${(0.1 * progress).toFixed(3)})`);
+            glowGrad.addColorStop(1, 'rgba(244, 143, 184, 0)');
+            heartCtx.fillStyle = glowGrad;
+            heartCtx.beginPath();
+            heartCtx.arc(cx, cy, scale * 18, 0, Math.PI * 2);
+            heartCtx.fill();
+
+            // 1) Python turtle goto(x, y) -> goto(0, 0) tarzı ışınlanan pembe çizgiler
+            const rayGrad = heartCtx.createRadialGradient(cx, cy, 0, cx, cy, scale * 17);
+            rayGrad.addColorStop(0, 'rgba(255, 148, 196, 0.18)');
+            rayGrad.addColorStop(0.55, 'rgba(240, 74, 146, 0.44)');
+            rayGrad.addColorStop(1, 'rgba(224, 42, 118, 0.8)');
+            heartCtx.strokeStyle = rayGrad;
+            heartCtx.lineWidth = 1.25;
+            heartCtx.lineCap = 'round';
+            heartCtx.beginPath();
+            for (let i = 0; i <= currentStep; i += 1) {
+              const p = points[i];
+              heartCtx.moveTo(cx, cy);
+              heartCtx.lineTo(p.x, p.y);
+            }
+            heartCtx.stroke();
+
+            // 2) Çizilen dış kalp konturu (parlak pembe çizgi)
+            if (currentStep > 1) {
+              heartCtx.save();
+              heartCtx.shadowColor = 'rgba(232, 46, 126, 0.48)';
+              heartCtx.shadowBlur = 14;
+              heartCtx.strokeStyle = '#e83482';
+              heartCtx.lineWidth = 2.6;
+              heartCtx.lineJoin = 'round';
+              heartCtx.beginPath();
+              heartCtx.moveTo(points[0].x, points[0].y);
+              for (let i = 1; i <= currentStep; i += 1) {
+                heartCtx.lineTo(points[i].x, points[i].y);
+              }
+              heartCtx.stroke();
+              heartCtx.restore();
+            }
+
+            // 3) Çizim sırasında kalp kenarında ilerleyen parlak kalem ucu (turtle ucu)
+            const tip = points[currentStep];
+            if (progress < 1 && tip) {
+              heartCtx.save();
+              heartCtx.shadowColor = 'rgba(255, 72, 152, 0.9)';
+              heartCtx.shadowBlur = 16;
+              heartCtx.fillStyle = '#ffffff';
+              heartCtx.beginPath();
+              heartCtx.arc(tip.x, tip.y, 4.2, 0, Math.PI * 2);
+              heartCtx.fill();
+              heartCtx.strokeStyle = '#ff4a98';
+              heartCtx.lineWidth = 2;
+              heartCtx.stroke();
+              heartCtx.restore();
+            }
+
+            heartCtx.restore();
+
+            if (heartIntroActive) {
+              heartAnimRaf = window.requestAnimationFrame(renderHeartFrame);
+            }
+          }
+
+          heartAnimRaf = window.requestAnimationFrame(renderHeartFrame);
+        }
+
+        heartIntro.addEventListener('click', () => {
+          if (heartIntroActive) {
+            finishUnlockReveal();
+          }
+        });
+
+        function unlockExperience() {
+          if (state.unlocked) return;
+          state.unlocked = true;
+          pinInput.blur();
+          resetScrollToTop();
+
+          // Kullanıcı tıklama etkileşimi içinde müziği hemen başlat
           startMusic();
-          triggerCelebrationBurst(110);
+          playPythonHeartIntro();
         }
 
         pinInput.addEventListener('focus', () => {
@@ -2683,13 +2921,24 @@
         });
 
         $('relock-btn').addEventListener('click', () => {
+          if (heartAnimRaf !== null) {
+            window.cancelAnimationFrame(heartAnimRaf);
+            heartAnimRaf = null;
+          }
+          if (heartFinishTimer !== null) {
+            window.clearTimeout(heartFinishTimer);
+            heartFinishTimer = null;
+          }
+          heartIntroActive = false;
+          heartIntro.classList.remove('is-active', 'is-caption-visible');
+          heartIntro.setAttribute('aria-hidden', 'true');
           pauseMusic();
           state.unlocked = false;
           pinInput.value = '';
           renderPinBoxes();
           resetScrollToTop();
           document.body.classList.add('locked');
-          $('lock-screen').classList.remove('is-unlocked');
+          $('lock-screen').classList.remove('is-unlocked', 'is-drawing-heart');
           $('mini-player').classList.remove('is-visible');
           window.setTimeout(() => pinInput.focus({ preventScroll: true }), 350);
         });
@@ -3053,10 +3302,6 @@
         /* =========================================================================
            8. ARKA PLAN KAR TANELERİ & ALTIN BOKEH PARÇACIK KANVASI
            ========================================================================= */
-        const prefersReducedMotion = window.matchMedia(
-          '(prefers-reduced-motion: reduce)'
-        ).matches;
-
         function initAmbientCanvas() {
           const canvas = $('ambient-canvas');
           const ctx = canvas.getContext('2d');
@@ -3070,29 +3315,29 @@
 
           function createFlake(randomY) {
             const depth = Math.random(); // 0 = uzak, 1 = yakın
-            const isCrystal = depth > 0.72 && Math.random() < 0.45;
-            const isGoldBokeh = !isCrystal && Math.random() < 0.14;
+            const isCrystal = depth > 0.62 && Math.random() < 0.55;
+            const isGoldBokeh = !isCrystal && Math.random() < 0.16;
             const radius = isCrystal
-              ? 3.8 + depth * 3.4
+              ? 4.6 + depth * 4.2
               : isGoldBokeh
-                ? 2.2 + depth * 2.8
-                : 0.9 + depth * 2.8;
+                ? 2.6 + depth * 3.0
+                : 1.5 + depth * 3.0;
 
             return {
               x: Math.random() * width,
-              y: randomY ? Math.random() * height : -16 - Math.random() * 40,
+              y: randomY ? Math.random() * height : -18 - Math.random() * 44,
               r: radius,
               depth,
-              speedY: 0.35 + depth * 1.15 + Math.random() * 0.25,
-              drift: (Math.random() - 0.5) * 0.35,
-              swayAmp: 0.22 + depth * 0.55,
-              swaySpeed: 0.008 + Math.random() * 0.014,
+              speedY: 0.45 + depth * 1.25 + Math.random() * 0.28,
+              drift: (Math.random() - 0.5) * 0.38,
+              swayAmp: 0.25 + depth * 0.6,
+              swaySpeed: 0.009 + Math.random() * 0.014,
               phase: Math.random() * Math.PI * 2,
               alpha: isGoldBokeh
-                ? 0.18 + depth * 0.26
-                : 0.28 + depth * 0.52,
+                ? 0.28 + depth * 0.3
+                : 0.55 + depth * 0.4,
               rotation: Math.random() * Math.PI * 2,
-              spin: (Math.random() - 0.5) * 0.014,
+              spin: (Math.random() - 0.5) * 0.016,
               isCrystal,
               isGoldBokeh,
             };
@@ -3102,10 +3347,10 @@
             ctx.save();
             ctx.translate(x, y);
             ctx.rotate(rotation);
-            ctx.shadowColor = 'rgba(191, 74, 118, 0.25)';
-            ctx.shadowBlur = 4;
-            ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(0.98, alpha + 0.22)})`;
-            ctx.lineWidth = 1.05;
+            ctx.shadowColor = 'rgba(186, 62, 112, 0.52)';
+            ctx.shadowBlur = 5;
+            ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(1, alpha + 0.12)})`;
+            ctx.lineWidth = 1.35;
             ctx.lineCap = 'round';
 
             for (let i = 0; i < 6; i += 1) {
@@ -3113,10 +3358,10 @@
               ctx.beginPath();
               ctx.moveTo(0, 0);
               ctx.lineTo(0, -radius);
-              ctx.moveTo(0, -radius * 0.58);
-              ctx.lineTo(radius * 0.24, -radius * 0.78);
-              ctx.moveTo(0, -radius * 0.58);
-              ctx.lineTo(-radius * 0.24, -radius * 0.78);
+              ctx.moveTo(0, -radius * 0.56);
+              ctx.lineTo(radius * 0.26, -radius * 0.78);
+              ctx.moveTo(0, -radius * 0.56);
+              ctx.lineTo(-radius * 0.26, -radius * 0.78);
               ctx.stroke();
             }
             ctx.restore();
@@ -3130,14 +3375,14 @@
             canvas.height = Math.floor(height * dpr);
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-            const count = Math.min(145, Math.max(65, Math.floor((width * height) / 10500)));
+            const count = Math.min(165, Math.max(80, Math.floor((width * height) / 9200)));
             flakes = Array.from({ length: count }, () => createFlake(true));
           }
 
           function draw() {
             ctx.clearRect(0, 0, width, height);
             windTime += 0.004;
-            const globalWind = Math.sin(windTime) * 0.32;
+            const globalWind = Math.sin(windTime) * 0.35;
 
             for (let i = 0; i < flakes.length; i += 1) {
               const f = flakes[i];
@@ -3146,37 +3391,36 @@
               f.x += f.drift + globalWind * (0.4 + f.depth) + Math.sin(f.phase) * f.swayAmp;
               f.rotation += f.spin;
 
-              if (f.y > height + 20) {
+              if (f.y > height + 24) {
                 flakes[i] = createFlake(false);
                 continue;
               }
-              if (f.x > width + 20) f.x = -20;
-              if (f.x < -20) f.x = width + 20;
+              if (f.x > width + 24) f.x = -24;
+              if (f.x < -24) f.x = width + 24;
 
               if (f.isCrystal) {
                 drawCrystal(f.x, f.y, f.r, f.rotation, f.alpha);
               } else {
-                const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 2.2);
+                const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * 2.1);
                 if (f.isGoldBokeh) {
-                  grad.addColorStop(0, `rgba(222, 109, 151, ${Math.min(0.6, f.alpha + 0.14)})`);
-                  grad.addColorStop(0.55, `rgba(244, 166, 193, ${f.alpha * 0.45})`);
-                  grad.addColorStop(1, 'rgba(244, 166, 193, 0)');
+                  grad.addColorStop(0, `rgba(222, 92, 144, ${Math.min(0.62, f.alpha + 0.14)})`);
+                  grad.addColorStop(0.55, `rgba(244, 152, 188, ${f.alpha * 0.42})`);
+                  grad.addColorStop(1, 'rgba(244, 152, 188, 0)');
                 } else {
-                  grad.addColorStop(0, `rgba(255, 255, 255, ${Math.min(0.98, f.alpha + 0.25)})`);
-                  grad.addColorStop(0.5, `rgba(255, 240, 246, ${f.alpha * 0.65})`);
-                  grad.addColorStop(1, 'rgba(232, 160, 188, 0)');
+                  grad.addColorStop(0, `rgba(255, 255, 255, ${Math.min(1, f.alpha + 0.16)})`);
+                  grad.addColorStop(0.55, `rgba(255, 232, 242, ${f.alpha * 0.72})`);
+                  grad.addColorStop(0.82, `rgba(208, 94, 140, ${f.alpha * 0.28})`);
+                  grad.addColorStop(1, 'rgba(208, 94, 140, 0)');
                 }
 
                 ctx.beginPath();
-                ctx.arc(f.x, f.y, f.r * 2.2, 0, Math.PI * 2);
+                ctx.arc(f.x, f.y, f.r * 2.1, 0, Math.PI * 2);
                 ctx.fillStyle = grad;
                 ctx.fill();
               }
             }
 
-            if (!prefersReducedMotion) {
-              requestAnimationFrame(draw);
-            }
+            window.requestAnimationFrame(draw);
           }
 
           resize();
@@ -3200,7 +3444,7 @@
         window.addEventListener('resize', resizeCelebrationCanvas);
 
         function triggerCelebrationBurst(count) {
-          if (prefersReducedMotion || !celebrationCtx) return;
+          if (!celebrationCtx) return;
           const colors = ['#e06d97', '#f4a6c1', '#ffffff', '#f2c68a', '#bf4a76'];
           const cx = window.innerWidth / 2;
           const cy = window.innerHeight * 0.42;
